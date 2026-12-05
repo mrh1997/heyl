@@ -1,5 +1,8 @@
 # Changelog
 
+- `heyl session get timeout` (or any other setting name) now reads that setting from the
+  selected session, instead of failing with "access_token not found".
+
 ## Release 2026.11.26
 
 - The README is now a user guide: installing, reading logins, `heyl run`, AI agents, sessions,

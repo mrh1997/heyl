@@ -373,12 +373,15 @@ enum SessionCommand {
         args: Vec<String>,
     },
 
-    /// Read settings back. Never unlocks.
+    /// Read settings back: `get [SLOT] [KEY]`. Never unlocks.
+    ///
+    /// With no arguments, every setting of the selected slot. A single
+    /// argument is a key when it names one (`session get timeout`), and a slot
+    /// otherwise (`session get ci`); two are the slot and then the key.
     Get {
-        /// The slot name.
-        name: Option<String>,
-        /// One key, or every readable one.
-        key: Option<String>,
+        /// `[SLOT] [KEY]`.
+        #[arg(value_name = "ARGS", num_args = 0..=2)]
+        args: Vec<String>,
     },
 
     /// Retire a session: tombstone its device entry, delete it, forget its keys.
@@ -703,9 +706,18 @@ async fn session(
             output::session_set(&slot, setting, value, format);
         }
 
-        SessionCommand::Get { name, key } => {
-            let slot = pick(name);
-            let setting = key.as_deref().map(session::Setting::parse).transpose()?;
+        SessionCommand::Get { args } => {
+            // Like `set`, the slot is optional in front: a lone argument that
+            // names a key reads that key on the selected slot, rather than
+            // being taken for a slot that does not exist.
+            let (slot, key) = match args.as_slice() {
+                [] => (selected.clone(), None),
+                [only] if session::Setting::parse(only).is_ok() => (selected.clone(), Some(only)),
+                [name] => (Slot::new(Some(name)), None),
+                [name, key] => (Slot::new(Some(name)), Some(key)),
+                _ => unreachable!("clap accepts at most two"),
+            };
+            let setting = key.map(|k| session::Setting::parse(k)).transpose()?;
             let values = session::get(ports, &slot, setting).await?;
             output::session_settings(&slot, &values, format);
         }

@@ -10,13 +10,16 @@ build-backend = "maturin"
 
 [project]
 name            = "heyl"
-# Version, description, license and authors come from Cargo.toml, so the
-# release workflow has exactly one place to write the version into.
-dynamic         = ["version", "description", "license", "authors"]
-readme          = "README.md"
+# Version, license and authors come from Cargo.toml, so the release workflow
+# has exactly one place to write the version into.
+dynamic         = ["version", "license", "authors"]
+# heylogin does not permit public use of heyl, so the PyPI page carries no
+# user documentation and no description of what heyl is -- README.md stays the
+# guide for those who already use it.
+description     = "This is an internal project"
+readme          = { text = "This is an internal project", content-type = "text/plain" }
 requires-python = ">=3.8"
 license-files   = ["LICENSE", "NOTICE"]
-keywords        = ["heylogin", "password-manager", "cli"]
 classifiers     = [
     "Environment :: Console",
     "Programming Language :: Rust",

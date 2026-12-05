@@ -761,7 +761,7 @@ heyl session remove [<name>] [--force]
 heyl session list
 ```
 
-A **slot** is a local name for one session. `HEYL_SESSION` or `--session` picks one; `default`
+A **slot** is a local name for one session. `HEYL_SESSION` or `--session` picks one; `heyl`
 is the one you get when you say nothing. Slots exist so a human and an agent can hold opposite
 policies on the same account at the same time — yours caching for the day, an agent's re-asking
 every access — and so the phone can tell them apart, because the approval screen shows the
@@ -790,6 +790,20 @@ binds any client that discards the seed. Its floor is **one minute** (0 is refus
 approval — absolute, not sliding, unless `auto-extend` opts a slot into
 `ExtendSessionUnlock`. `strict` is the client half: heyl drops its own unlock as the command
 exits, so the next access asks again.
+
+A new session's `display-name` defaults to `<slot> @ <machine>` (`heyl @ laptop`): the slot name
+alone would read the same for every computer on the account, and the phone is where they must be
+told apart. The machine name is read without `unsafe` — `COMPUTERNAME` on Windows,
+`/proc/sys/kernel/hostname` or `uname -n` elsewhere — and cut at the first dot. Scenarios run as
+`fixture`, so what a recording publishes does not depend on whose computer made it.
+
+**Per-run strict.** `get` and `run` take `--strict` / `HEYL_STRICT`, which re-locks as that one
+command finishes without touching the stored setting. Only `strict` has a per-run form, because it
+is the only setting heyl itself enforces. `timeout` is applied by the server at the moment of
+approval, from the value stored on the session record, and no request carries it. A per-run
+`timeout` would mean rewriting the record around each request, and a crash in between would leave
+the override behind. `display-name` is read by the phone from the vault, and changing it needs the
+very unlock being asked for.
 
 **What this buys, stated honestly.** Per-access approval constrains software that behaves —
 heyl holds the seed for one invocation and zeroizes. It is not containment: any session you
@@ -1084,7 +1098,7 @@ Every wait on a person — the unlock behind `get`, `run` and `session unlock`, 
 `session create` — puts the request **in a window** as well as on stderr. heyl is increasingly run
 by a script or an agent whose terminal nobody watches, and a phone notification alone does not say
 which of several sessions is asking. The window is centred and always on top, names the session by
-the display name the phone shows (`heyl CLI requests passwords` / `Approve in your heylogin app`),
+the display name the phone shows (`heyl @ laptop requests passwords` / `Approve in your heylogin app`),
 and **vanishes the moment the phone approves**. That name is vault content, unreadable while the
 session waits for its unlock, so the keychain keeps a copy of it (`display_name`), written by
 `session create` and `session set display-name`; without one the window uses the slot's default. Its Cancel button (or closing it, or Escape) aborts with exit 4.

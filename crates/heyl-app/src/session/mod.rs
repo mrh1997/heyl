@@ -2,7 +2,7 @@
 //!
 //! A **slot** is a local name for one session — its keychain entries, and the
 //! identity a caller runs under. `HEYL_SESSION` or `--session` picks one;
-//! `default` is the one you get when you say nothing. Slots exist so that a
+//! `heyl` is the one you get when you say nothing. Slots exist so that a
 //! human and an agent can hold opposite policies on the same account at the
 //! same time: your own slot caches its unlock for the day, an agent's re-asks,
 //! and your phone can tell them apart because each publishes its own name.
@@ -40,13 +40,7 @@ pub use lifecycle::{Created, Removed, create, finish, lock, remove, unlock_and_w
 pub use settings::{Setting, SettingValue, SlotStatus, get, list, parse_timeout, set};
 
 /// The default slot's name, when the user names none.
-pub const DEFAULT_SLOT: &str = "default";
-
-/// What the default slot calls itself on your phone.
-///
-/// Named slots default to their own name; only this one gets a friendlier
-/// label, because "default" says nothing useful on an approval screen.
-pub const DEFAULT_DISPLAY: &str = "heyl CLI";
+pub const DEFAULT_SLOT: &str = "heyl";
 
 /// One local session identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,12 +65,12 @@ impl Slot {
         self.name.as_deref().unwrap_or(DEFAULT_SLOT)
     }
 
-    /// The display name to publish when the user gave none.
+    /// The display name to publish when the user gave none: the slot's name
+    /// and the machine's, so the phone tells `heyl @ laptop` from
+    /// `heyl @ desktop` without anyone having to name either.
     #[must_use]
-    pub fn default_display(&self) -> String {
-        self.name
-            .clone()
-            .unwrap_or_else(|| DEFAULT_DISPLAY.to_owned())
+    pub fn default_display(&self, machine: &str) -> String {
+        format!("{} @ {machine}", self.name())
     }
 
     /// One of this slot's keychain items.
@@ -208,7 +202,10 @@ pub async fn display_name(ports: &Ports<'_>, slot: &Slot) -> String {
         .store
         .get(&slot.key(StoredSecret::DisplayName))
         .await
-        .map_or_else(|_| slot.default_display(), |name| name.to_string())
+        .map_or_else(
+            |_| slot.default_display(ports.machine),
+            |name| name.to_string(),
+        )
 }
 
 /// Remember the display name just written to the vault.
@@ -417,7 +414,7 @@ mod tests {
         for spelling in [None, Some(""), Some(DEFAULT_SLOT)] {
             let slot = Slot::new(spelling);
             assert_eq!(slot.name(), DEFAULT_SLOT, "{spelling:?}");
-            assert_eq!(slot.default_display(), DEFAULT_DISPLAY);
+            assert_eq!(slot.default_display("laptop"), "heyl @ laptop");
             assert_eq!(
                 slot.key(StoredSecret::AccessToken),
                 SecretKey::default_slot(StoredSecret::AccessToken),
@@ -426,13 +423,13 @@ mod tests {
         }
     }
 
-    /// A named slot displays as its own name: "default" would say nothing
-    /// useful on an approval screen, but "claude-code" says everything.
+    /// A named slot displays as its own name and the machine's, so the same
+    /// slot name on two computers still reads as two devices on the phone.
     #[test]
-    fn a_named_slot_names_itself_on_the_phone() {
+    fn a_named_slot_names_itself_and_its_machine_on_the_phone() {
         let slot = Slot::new(Some("claude-code"));
         assert_eq!(slot.name(), "claude-code");
-        assert_eq!(slot.default_display(), "claude-code");
+        assert_eq!(slot.default_display("laptop"), "claude-code @ laptop");
     }
 
     #[test]
@@ -459,12 +456,12 @@ mod tests {
             .await
             .expect("adds again");
 
-        assert_eq!(slots(&ports).await, vec!["default", "claude-code"]);
+        assert_eq!(slots(&ports).await, vec!["heyl", "claude-code"]);
 
         index_remove(&ports, &Slot::new(Some("claude-code")))
             .await
             .expect("removes");
-        assert_eq!(slots(&ports).await, vec!["default"]);
+        assert_eq!(slots(&ports).await, vec!["heyl"]);
     }
 
     /// A machine with no index has no slots — not an error.
@@ -544,6 +541,7 @@ mod tests {
             clock: &NoClock,
             random: &NoRandom,
             ui: &NoUi,
+            machine: "laptop",
         }
     }
 

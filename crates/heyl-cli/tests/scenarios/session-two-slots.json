@@ -2,7 +2,7 @@
   "meta": {
     "code": "",
     "first_draw": "1cQ8RGNvtFsIObyxaP0floGVL2V5UFqNvvia2o8D1uU=",
-    "note": "NOT YET RECORDED - this test fails until it is. Two swipes, no approvals. The point is a `list` with two slots holding opposite policies - README's 'an agent and you can hold opposite policies at once' - plus the default slot's own display name (`heyl CLI`) and the HEYL_SESSION selection rule. Neither session is removed: leftover devices are deleted by hand in the heylogin app."
+    "note": "NOT YET RECORDED - this test fails until it is. Two swipes, no approvals. The point is a `list` with two slots holding opposite policies - README's 'an agent and you can hold opposite policies at once' - plus the default slot's own display name (`heyl @ fixture`) and the HEYL_SESSION selection rule. Neither session is removed: leftover devices are deleted by hand in the heylogin app."
   },
   "steps": [
     {
@@ -2585,14 +2585,14 @@
           "pairingUrl": "https://heylogin.app/qr/#IzAJ-XQuE5HDNdV2wDAgPsxXwS7UVoRBXsXw8qKOd14"
         },
         {
-          "display": "heyl CLI",
+          "display": "heyl @ fixture",
           "policy": {
             "autoExtend": false,
             "strict": false,
             "timeoutMinutes": 480
           },
           "sessionId": "c2bc21dc-7504-4504-8de4-b9435316136f",
-          "slot": "default",
+          "slot": "heyl",
           "unlockedUntil": null
         }
       ]
@@ -5247,7 +5247,7 @@
           "pairingUrl": "https://heylogin.app/qr/#LexX8FpraiWV2Xk6QHiRPPhKoGYoU5I2baf8wa_ZnWk"
         },
         {
-          "display": "ci",
+          "display": "ci @ fixture",
           "policy": {
             "autoExtend": false,
             "strict": true,
@@ -6500,7 +6500,7 @@
               "strict": false,
               "timeoutMinutes": 480
             },
-            "slot": "default",
+            "slot": "heyl",
             "unlockRequested": false,
             "unlockedUntil": "2026-09-12T23:51:30.121Z"
           },

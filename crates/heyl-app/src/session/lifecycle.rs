@@ -224,7 +224,7 @@ async fn register(
     };
 
     let mut meta = meta_vault::open(ports, &session).await?;
-    let wanted = display.map_or_else(|| slot.default_display(), str::to_owned);
+    let wanted = display.map_or_else(|| slot.default_display(ports.machine), str::to_owned);
     // Only the account's live sessions reserve a name; a device heylogin's app
     // deleted leaves a ghost META entry that never counts (DESIGN.md §3).
     let live: Vec<SessionId> = session.sync.sessions.iter().map(|s| s.id).collect();
@@ -360,7 +360,8 @@ async fn poll_for_unlock(
 /// End an ordinary command, honouring the slot's policy.
 ///
 /// A **strict** slot drops its unlock here, so the next access asks the phone
-/// again. That is the whole of "confirm every access": the server-side timeout
+/// again. `strict` makes this invocation strict whatever the slot says — the
+/// per-run `--strict` — without writing anything to the session record. That is the whole of "confirm every access": the server-side timeout
 /// bounds the window, and this closes it as soon as the work is done.
 ///
 /// Best-effort by nature — a client that kept the seed reads straight through
@@ -371,10 +372,14 @@ async fn poll_for_unlock(
 /// Never fails the command it is finishing: a failure to re-lock is reported
 /// on stderr, because the secret has already been delivered and exiting
 /// non-zero would misreport what happened.
-pub async fn finish(ports: &Ports<'_>, slot: &Slot) {
+pub async fn finish(ports: &Ports<'_>, slot: &Slot, strict: bool) {
     let Ok(adopted) = adopt(ports, slot).await else {
         return;
     };
+    if strict {
+        relock(ports, slot, adopted.session_id).await;
+        return;
+    }
     let Ok(sync) = ports.api.sync().await else {
         return;
     };
@@ -386,9 +391,14 @@ pub async fn finish(ports: &Ports<'_>, slot: &Slot) {
         &session.client_settings,
     );
 
-    if policy.strict
-        && let Err(e) = ports.api.delete_session_unlock(adopted.session_id).await
-    {
+    if policy.strict {
+        relock(ports, slot, adopted.session_id).await;
+    }
+}
+
+/// Drop the unlock `finish` decided to drop, warning rather than failing.
+async fn relock(ports: &Ports<'_>, slot: &Slot, session_id: SessionId) {
+    if let Err(e) = ports.api.delete_session_unlock(session_id).await {
         ports
             .terminal
             .note(&format!("warning: could not re-lock {}: {e}", slot.name()));
@@ -508,7 +518,10 @@ mod tests {
 
     #[test]
     fn the_unlock_heading_names_the_session_as_the_phone_does() {
-        assert_eq!(unlock_heading("heyl CLI"), "heyl CLI requests passwords");
+        assert_eq!(
+            unlock_heading("heyl @ laptop"),
+            "heyl @ laptop requests passwords"
+        );
     }
 
     #[test]

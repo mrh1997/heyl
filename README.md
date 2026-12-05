@@ -230,7 +230,7 @@ A session is this computer's connection to your heylogin account. Your phone lis
 and shows its name when it asks for approval. The name is all the approval screen says about who is
 asking, so name sessions after whoever uses them.
 
-Most people need only one, called `default`. Further sessions make sense for agents and scripts:
+Most people need only one, called `heyl`. Further sessions make sense for agents and scripts:
 each has its own keys, its own settings and its own entry in the app, so an agent and you can hold
 opposite policies at once. Select one with `--session <name>` or `HEYL_SESSION`.
 
@@ -253,7 +253,7 @@ the heylogin app, for example when the computer is lost.
 
 | Setting | Meaning | Default |
 |---|---|---|
-| `display-name` | The name your phone shows. Changing it needs an unlocked session | the session's name; `heyl CLI` for `default` |
+| `display-name` | The name your phone shows. Changing it needs an unlocked session | `<session> @ <computer>`, e.g. `heyl @ laptop` |
 | `timeout` | How long an approval lasts: `5m`, `8h`, … at least one minute | `8h`; `1m` with `create --strict` |
 | `strict` | `on`: lock again as soon as a command has read its secrets, so every command asks | `off` |
 
@@ -264,6 +264,9 @@ heyl session set claude-code strict on  # another one
 
 Each can also be given when creating a session: `--display`, `--timeout`, `--strict`. However long
 the timeout, every unlock ends at 02:00 the next day at the latest.
+
+`get` and `run` also take `--strict` (or `HEYL_STRICT=1`) for a single command: the session locks
+again as that command finishes, as a strict session would, but its own setting stays as it is.
 
 ## 7. Approving requests
 
@@ -330,6 +333,7 @@ Once `run` has started your command, that command's own exit code is passed on.
 | Variable | Same as | Meaning |
 |---|---|---|
 | `HEYL_SESSION` | `--session` | Which session to use |
+| `HEYL_STRICT` | `--strict` | `get` and `run`: lock again afterwards, for this command only |
 | `HEYL_UI` | `--ui` | `window` or `terminal` |
 | `HEYL_UI_CMD` | `--ui-cmd` | Your own approval notification |
 | `HEYL_UI_SHELL` | `--ui-shell` | The shell that runs it |

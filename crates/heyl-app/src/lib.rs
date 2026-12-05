@@ -45,4 +45,7 @@ pub struct Ports<'a> {
     pub random: &'a dyn heyl_ports::RandomSource,
     /// Where an approval request is shown: a window, a command, or nowhere.
     pub ui: &'a dyn heyl_ports::ApprovalUi,
+    /// This computer's name, which a session's default display name ends in
+    /// (`heyl @ laptop`), so the phone can tell two machines' sessions apart.
+    pub machine: &'a str,
 }

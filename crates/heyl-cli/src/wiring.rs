@@ -18,6 +18,7 @@ pub struct Adapters {
     clock: SystemClock,
     random: OsRandom,
     ui: ProcessApprovalUi,
+    machine: String,
 
     /// The keychain and draw sequence a scenario supplied, when one did.
     ///
@@ -61,6 +62,7 @@ impl Adapters {
             clock: SystemClock,
             random: OsRandom,
             ui: ProcessApprovalUi::new(ui),
+            machine: heyl_platform::machine_name(),
 
             // Present only in a build made with `--features dev`, which is
             // what keeps a writable on-disk credential store out of every
@@ -90,6 +92,9 @@ impl Adapters {
                 // A scenario replays traffic; a window would wait on a person
                 // who is not there, and change nothing it records.
                 ui: &heyl_platform::NoApprovalUi,
+                // What a recording publishes and a replay prints must not
+                // depend on whose computer ran it.
+                machine: SCENARIO_MACHINE,
             };
         }
 
@@ -100,6 +105,7 @@ impl Adapters {
             clock: &self.clock,
             random: &self.random,
             ui: &self.ui,
+            machine: &self.machine,
         }
     }
 
@@ -108,6 +114,10 @@ impl Adapters {
         self.ui.settle().await;
     }
 }
+
+/// The machine name every scenario runs on, recorded or replayed.
+#[cfg(feature = "dev")]
+const SCENARIO_MACHINE: &str = "fixture";
 
 /// Where the backend is.
 ///

@@ -48,7 +48,7 @@ struct Cli {
     /// Which session to act as.
     ///
     /// An agent gets its own identity by having `HEYL_SESSION` in the
-    /// environment it is configured with; your shell keeps `default`.
+    /// environment it is configured with; your shell keeps `heyl`.
     #[arg(long, global = true, env = "HEYL_SESSION")]
     session: Option<String>,
 
@@ -235,6 +235,17 @@ enum Command {
         /// Print one custom field by id.
         #[arg(short = 'F', long = "field-id", value_name = "UUID")]
         field_id: Option<String>,
+
+        /// Lock the session again as this command exits, as a `strict`
+        /// session always does — for this run only; the session's own setting
+        /// is not changed.
+        /// `HEYL_STRICT` takes `1`/`0`, `on`/`off`, `yes`/`no` or `true`/`false`.
+        #[arg(
+            long,
+            env = "HEYL_STRICT",
+            value_parser = clap::builder::BoolishValueParser::new()
+        )]
+        strict: bool,
     },
 
     /// Run a command with a project's secrets in its environment.
@@ -270,6 +281,17 @@ enum Command {
         /// failure (unlock, unknown vault, bad field names) still stops it.
         #[arg(long)]
         optional: bool,
+
+        /// Lock the session again as this command exits, as a `strict`
+        /// session always does — for this run only; the session's own setting
+        /// is not changed.
+        /// `HEYL_STRICT` takes `1`/`0`, `on`/`off`, `yes`/`no` or `true`/`false`.
+        #[arg(
+            long,
+            env = "HEYL_STRICT",
+            value_parser = clap::builder::BoolishValueParser::new()
+        )]
+        strict: bool,
 
         /// The command to run, after `--`.
         #[arg(last = true, required = true, value_name = "COMMAND")]
@@ -312,14 +334,14 @@ enum SessionCommand {
     /// born **locked** unless `--unlock` is given — pairing establishes an
     /// identity, approving an unlock is a separate act.
     Create {
-        /// The slot name. Defaults to `default`.
+        /// The slot name. Defaults to `heyl`.
         name: Option<String>,
 
         /// What the phone shows for this device.
         ///
-        /// Defaults to the slot name, or `heyl CLI` for the default slot. This
-        /// is the **only** string the approval screen displays, which is why
-        /// naming a slot for its caller is worth doing.
+        /// Defaults to `<slot> @ <machine>`, e.g. `heyl @ laptop`. This is the
+        /// **only** string the approval screen displays, which is why naming a
+        /// slot for its caller is worth doing.
         #[arg(long)]
         display: Option<String>,
 
@@ -520,6 +542,7 @@ async fn dispatch(
             login_id,
             field_name,
             field_id,
+            strict,
         } => {
             let query = heyl_app::get::Query::from_flags(
                 vault_name,
@@ -532,7 +555,7 @@ async fn dispatch(
             let located = heyl_app::get::run(&ports, &slot, &query, cli.wait).await?;
             // A strict slot re-locks as the command exits, so the next access
             // asks the phone again.
-            heyl_app::session::finish(&ports, &slot).await;
+            heyl_app::session::finish(&ports, &slot, strict).await;
             output::get(&located, cli.format);
             Ok(std::process::ExitCode::SUCCESS)
         }
@@ -542,10 +565,11 @@ async fn dispatch(
             vault_name,
             vault_id,
             optional,
+            strict,
             command,
         } => {
             run_project(
-                &ports, &slot, cli.wait, &project, vault_name, vault_id, optional, &command,
+                &ports, &slot, cli.wait, &project, vault_name, vault_id, optional, strict, &command,
             )
             .await
         }
@@ -562,7 +586,7 @@ async fn dispatch(
             let report = heyl_app::doctor::run_with(&ports, session).await?;
             // Strict slots re-lock as the command exits, so the next access
             // asks the phone again.
-            heyl_app::session::finish(&ports, &slot).await;
+            heyl_app::session::finish(&ports, &slot, false).await;
             output::doctor(&report, cli.format);
             Ok(if report.has_failures() {
                 std::process::ExitCode::from(ExitCode::Failure as u8)
@@ -585,6 +609,7 @@ async fn run_project(
     vault_name: Option<String>,
     vault_id: Option<String>,
     optional: bool,
+    strict: bool,
     command: &[std::ffi::OsString],
 ) -> Result<std::process::ExitCode, AppError> {
     let project = heyl_app::run::Project::parse(project)?;
@@ -596,7 +621,7 @@ async fn run_project(
     };
     // Before the child starts, not after it exits: a strict slot must
     // not stay unlocked for as long as a build runs (DESIGN.md §5).
-    heyl_app::session::finish(ports, slot).await;
+    heyl_app::session::finish(ports, slot, strict).await;
     match &resolved {
         Some(resolved) => output::run_notes(resolved),
         None => output::run_no_project(&project),

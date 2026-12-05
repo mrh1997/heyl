@@ -1,5 +1,13 @@
 # Changelog
 
+- The session you get without `--session` is now called `heyl` instead of `default`. An existing
+  default session still works, but `heyl session list` shows it wrongly; to fix that, run
+  `heyl session remove`, `heyl session remove default --force` and `heyl session create`.
+- New sessions show up on your phone as `<session> @ <computer>` (e.g. `heyl @ laptop`), so
+  sessions on different computers can be told apart. `--display` still overrides this.
+- `heyl get --strict` and `heyl run --strict` (or `HEYL_STRICT=1`) lock the session again after
+  that one command, without changing the session's `strict` setting.
+
 - `heyl run --optional` runs the command without any added variables when no login matches the
   project, instead of failing with exit code 2.
 - The PyPI page for `heyl` now only says "This is an internal project": heylogin does not

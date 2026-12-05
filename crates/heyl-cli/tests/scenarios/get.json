@@ -2579,14 +2579,14 @@
           "pairingUrl": "https://heylogin.app/qr/#cQrQtc9pUa4mNdoKVB8RXWs_HOHOzHKLTbV7o_6z1GE"
         },
         {
-          "display": "heyl CLI",
+          "display": "heyl @ fixture",
           "policy": {
             "autoExtend": false,
             "strict": false,
             "timeoutMinutes": 480
           },
           "sessionId": "3504266b-a709-4386-b9a4-a8d245935be6",
-          "slot": "default",
+          "slot": "heyl",
           "unlockedUntil": "2026-09-14T00:00:00.000Z"
         }
       ]

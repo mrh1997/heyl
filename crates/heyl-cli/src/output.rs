@@ -530,6 +530,14 @@ pub fn run_notes(resolved: &heyl_app::run::Resolved) {
     }
 }
 
+/// `run --optional`'s note, on stderr, when no login matches the project.
+pub fn run_no_project(project: &heyl_app::run::Project) {
+    eprintln!(
+        "heyl: no login matches project {}; running without its variables (--optional).",
+        project.url()
+    );
+}
+
 /// A single field value.
 fn get_value(value: &str, format: Format) {
     if format.is_json() {

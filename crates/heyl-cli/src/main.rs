@@ -265,6 +265,12 @@ enum Command {
         #[arg(short = 'V', long = "vault-id", value_name = "UUID")]
         vault_id: Option<String>,
 
+        /// If no login matches the project, run the command anyway, with no
+        /// variables added, instead of failing with exit code 2. Every other
+        /// failure (unlock, unknown vault, bad field names) still stops it.
+        #[arg(long)]
+        optional: bool,
+
         /// The command to run, after `--`.
         #[arg(last = true, required = true, value_name = "COMMAND")]
         command: Vec<std::ffi::OsString>,
@@ -535,10 +541,11 @@ async fn dispatch(
             project,
             vault_name,
             vault_id,
+            optional,
             command,
         } => {
             run_project(
-                &ports, &slot, cli.wait, &project, vault_name, vault_id, &command,
+                &ports, &slot, cli.wait, &project, vault_name, vault_id, optional, &command,
             )
             .await
         }
@@ -567,7 +574,9 @@ async fn dispatch(
 }
 
 /// `heyl run`: resolve the project's variables, then run the command with
-/// them and exit as it did.
+/// them and exit as it did. With `optional`, a project no login matches runs
+/// the command with no variables added instead of failing.
+#[allow(clippy::too_many_arguments)] // one per `heyl run` flag
 async fn run_project(
     ports: &heyl_app::Ports<'_>,
     slot: &Slot,
@@ -575,15 +584,23 @@ async fn run_project(
     project: &str,
     vault_name: Option<String>,
     vault_id: Option<String>,
+    optional: bool,
     command: &[std::ffi::OsString],
 ) -> Result<std::process::ExitCode, AppError> {
     let project = heyl_app::run::Project::parse(project)?;
     let vault = heyl_app::get::VaultSelector::from_flags(vault_name, vault_id)?;
-    let resolved = heyl_app::run::run(ports, slot, &project, &vault, wait).await?;
+    let resolved = match heyl_app::run::run(ports, slot, &project, &vault, wait).await {
+        Ok(resolved) => Some(resolved),
+        Err(AppError::NoProjectSecrets) if optional => None,
+        Err(e) => return Err(e),
+    };
     // Before the child starts, not after it exits: a strict slot must
     // not stay unlocked for as long as a build runs (DESIGN.md §5).
     heyl_app::session::finish(ports, slot).await;
-    output::run_notes(&resolved);
+    match &resolved {
+        Some(resolved) => output::run_notes(resolved),
+        None => output::run_no_project(&project),
+    }
 
     let (program, args) = command
         .split_first()
@@ -592,8 +609,8 @@ async fn run_project(
         program,
         args,
         resolved
-            .variables
             .iter()
+            .flat_map(|r| r.variables.iter())
             .map(|v| (v.name.as_str(), v.value.as_str())),
     )
     .await;

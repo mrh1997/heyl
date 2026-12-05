@@ -1,5 +1,7 @@
 # Changelog
 
+- `heyl run --optional` runs the command without any added variables when no login matches the
+  project, instead of failing with exit code 2.
 - The PyPI page for `heyl` now only says "This is an internal project": heylogin does not
   permit public use of heyl, so it is no longer described or documented there.
 - `heyl session get timeout` (or any other setting name) now reads that setting from the

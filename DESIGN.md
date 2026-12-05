@@ -994,6 +994,7 @@ authenticator and the signature on one RPC. `heyl api call` varies all three on 
 ```
 heyl run --project <url>           (required)
          [-v <name> | -V <uuid>]   (vault, optional)
+         [--optional]              (a missing project is not an error)
          -- <cmd> [args…]
 ```
 
@@ -1047,11 +1048,14 @@ nothing but a scheme).
   read, not a miss.
 - **No custom fields** — `<cmd>` runs with no variables added, and a note on stderr says so.
 - **No match** — no live login matches: exit 2, and `<cmd>` does not run. Running it without its
-  secrets would turn a typo in `--project` into a confusing failure further on.
+  secrets would turn a typo in `--project` into a confusing failure further on. With
+  `--optional`, `<cmd>` runs instead, with no variables added and a note on stderr — for projects
+  whose secrets not everyone has. Only "no match" is relaxed: an unknown vault, a refused unlock
+  or an invalid field name still stop it.
 - **Clash with the inherited environment** — a resolved variable replaces one heyl inherited, with
   a note on stderr naming it, so a stale `export` in the shell cannot silently win.
 
-**Exit codes.** Until `<cmd>` starts, heyl's own codes apply (§5): 2 no match, 4 unlock required,
+**Exit codes.** Until `<cmd>` starts, heyl's own codes apply (§5): 2 no match (unless `--optional`), 4 unlock required,
 7 an invalid or repeated variable name, and so on. Once it has started, heyl exits with
 **`<cmd>`'s** code, so `heyl run … -- make test` slots into scripts and CI unchanged.
 

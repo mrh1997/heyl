@@ -114,7 +114,8 @@ pub struct Resolved {
 /// `wait`).
 ///
 /// # Errors
-/// [`AppError::NoProjectSecrets`] (exit 2) when no live login matches;
+/// [`AppError::NoProjectSecrets`] (exit 2) when no live login matches — the
+/// CLI's `--optional` turns that one into a run without variables;
 /// [`AppError::InvalidVariableName`] / [`AppError::DuplicateVariable`] (exit 7)
 /// when a custom field cannot become a variable; [`AppError::NoSuchVault`] and
 /// the vault-open errors for a named vault; the usual unlock and backend errors.

@@ -191,6 +191,8 @@ heyl run --project github.com/me/app -- sh -c 'curl -H "Authorization: $API_TOKE
 - **Already set variables** are replaced by the project's value, with a note on stderr.
 - **No matching login** is an error, and the command does not run. A login *without custom fields*
   is not: the command runs with nothing added, and a note says so.
+- **`--optional`** makes a missing project login not an error either: the command runs with nothing
+  added, and a note says so. Useful when not everyone working on the project has its login.
 
 ### 5.4 Letting an AI agent use it
 

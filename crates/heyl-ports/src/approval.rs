@@ -56,6 +56,27 @@ impl ApprovalOutcome {
     }
 }
 
+/// A yes/no question put to the person, with a warning attached.
+///
+/// Used before heyl does something on its own initiative that the person must
+/// vouch for — pairing a session nobody asked for by hand (`--auto-pair`).
+#[derive(Debug, Clone, Copy)]
+pub struct Question<'a> {
+    /// The session slot concerned.
+    pub session: &'a str,
+    /// What is being asked, in one line.
+    pub heading: &'a str,
+    /// The text before [`Self::name`].
+    pub message: &'a str,
+    /// The name at stake, shown on a line of its own and emphasised, so it
+    /// can be read at a glance and checked.
+    pub name: &'a str,
+    /// The text after it: the warning, and what to check before saying yes.
+    pub detail: &'a str,
+    /// The label of the button that says yes; the other one is *Cancel*.
+    pub accept: &'a str,
+}
+
 /// Shows approval requests.
 #[async_trait::async_trait]
 pub trait ApprovalUi: Send + Sync {
@@ -65,6 +86,15 @@ pub trait ApprovalUi: Send + Sync {
     /// fail a command whose terminal note is already on stderr. The returned
     /// prompt says whether anything actually appeared.
     async fn show(&self, request: ApprovalRequest<'_>) -> Box<dyn ApprovalPrompt>;
+
+    /// Ask a question in a window, and wait for the answer.
+    ///
+    /// `Some(true)` only for a deliberate *yes*; closing the window is a no.
+    /// `None` when no window could be shown, so the caller can ask in the
+    /// terminal instead — or refuse. The default shows nothing.
+    async fn confirm(&self, _question: Question<'_>) -> Option<bool> {
+        None
+    }
 }
 
 /// One request on screen.

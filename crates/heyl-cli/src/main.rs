@@ -236,16 +236,8 @@ enum Command {
         #[arg(short = 'F', long = "field-id", value_name = "UUID")]
         field_id: Option<String>,
 
-        /// Lock the session again as this command exits, as a `strict`
-        /// session always does — for this run only; the session's own setting
-        /// is not changed.
-        /// `HEYL_STRICT` takes `1`/`0`, `on`/`off`, `yes`/`no` or `true`/`false`.
-        #[arg(
-            long,
-            env = "HEYL_STRICT",
-            value_parser = clap::builder::BoolishValueParser::new()
-        )]
-        strict: bool,
+        #[command(flatten)]
+        session: SessionFlags,
     },
 
     /// Run a command with a project's secrets in its environment.
@@ -282,16 +274,8 @@ enum Command {
         #[arg(long)]
         optional: bool,
 
-        /// Lock the session again as this command exits, as a `strict`
-        /// session always does — for this run only; the session's own setting
-        /// is not changed.
-        /// `HEYL_STRICT` takes `1`/`0`, `on`/`off`, `yes`/`no` or `true`/`false`.
-        #[arg(
-            long,
-            env = "HEYL_STRICT",
-            value_parser = clap::builder::BoolishValueParser::new()
-        )]
-        strict: bool,
+        #[command(flatten)]
+        session: SessionFlags,
 
         /// The command to run, after `--`.
         #[arg(last = true, required = true, value_name = "COMMAND")]
@@ -322,6 +306,82 @@ enum Command {
     /// derivation actually agrees with heylogin.
     #[cfg(feature = "dev")]
     Doctor,
+}
+
+/// What `get` and `run` say about the session they read through.
+#[derive(Debug, clap::Args)]
+struct SessionFlags {
+    /// Lock the session again as this command exits, as a `strict` session
+    /// always does — for this run only; the session's own setting is not
+    /// changed. With `--auto-pair`, a session paired now is also stored as
+    /// strict. `HEYL_STRICT` takes `1`/`0`, `on`/`off`, `yes`/`no` or
+    /// `true`/`false`.
+    #[arg(
+        long,
+        env = "HEYL_STRICT",
+        value_parser = clap::builder::BoolishValueParser::new()
+    )]
+    strict: bool,
+
+    /// If the session does not exist on this computer, offer to pair it now.
+    ///
+    /// heyl asks first — in a window, or in the terminal — with a warning,
+    /// and pairs only on a yes; with nobody to ask it refuses (exit code 4).
+    /// The scan also unlocks the new session, so the command then goes on.
+    /// `HEYL_AUTO_PAIR` takes the same values as `HEYL_STRICT`.
+    #[arg(
+        long,
+        env = "HEYL_AUTO_PAIR",
+        value_parser = clap::builder::BoolishValueParser::new()
+    )]
+    auto_pair: bool,
+
+    /// With `--auto-pair`: how long an approval of the new session lasts,
+    /// e.g. `30m`, `8h`. Not a per-run timeout — it is stored on a session
+    /// paired now, and means nothing otherwise.
+    #[arg(
+        long,
+        env = "HEYL_TIMEOUT",
+        value_name = "DURATION",
+        requires = "auto_pair"
+    )]
+    timeout: Option<String>,
+}
+
+impl SessionFlags {
+    /// Pair the slot first if it is missing and `--auto-pair` allows it.
+    async fn ensure_paired(
+        &self,
+        ports: &heyl_app::Ports<'_>,
+        slot: &Slot,
+        qr: heyl_ports::QrStyle,
+    ) -> Result<(), AppError> {
+        let policy =
+            heyl_app::session::policy_from_flags(self.timeout.as_deref(), self.strict, false)?;
+        let requested_by = command_line();
+        let auto = self.auto_pair.then_some(heyl_app::session::AutoPair {
+            policy,
+            style: qr,
+            requested_by: &requested_by,
+        });
+        heyl_app::session::ensure_paired(ports, slot, auto).await?;
+        Ok(())
+    }
+}
+
+/// This invocation as the person would have typed it, for a confirmation to
+/// show. Safe to display: heyl takes no secret on argv, by design.
+fn command_line() -> String {
+    std::iter::once("heyl".to_owned())
+        .chain(std::env::args().skip(1).map(|arg| {
+            if arg.is_empty() || arg.chars().any(char::is_whitespace) {
+                format!("{arg:?}")
+            } else {
+                arg
+            }
+        }))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The `heyl session` verbs.
@@ -542,7 +602,7 @@ async fn dispatch(
             login_id,
             field_name,
             field_id,
-            strict,
+            session,
         } => {
             let query = heyl_app::get::Query::from_flags(
                 vault_name,
@@ -552,10 +612,11 @@ async fn dispatch(
                 field_name,
                 field_id,
             )?;
+            session.ensure_paired(&ports, &slot, cli.qr.into()).await?;
             let located = heyl_app::get::run(&ports, &slot, &query, cli.wait).await?;
             // A strict slot re-locks as the command exits, so the next access
             // asks the phone again.
-            heyl_app::session::finish(&ports, &slot, strict).await;
+            heyl_app::session::finish(&ports, &slot, session.strict).await;
             output::get(&located, cli.format);
             Ok(std::process::ExitCode::SUCCESS)
         }
@@ -565,11 +626,20 @@ async fn dispatch(
             vault_name,
             vault_id,
             optional,
-            strict,
+            session,
             command,
         } => {
+            session.ensure_paired(&ports, &slot, cli.qr.into()).await?;
             run_project(
-                &ports, &slot, cli.wait, &project, vault_name, vault_id, optional, strict, &command,
+                &ports,
+                &slot,
+                cli.wait,
+                &project,
+                vault_name,
+                vault_id,
+                optional,
+                session.strict,
+                &command,
             )
             .await
         }
@@ -698,15 +768,7 @@ async fn session(
             unlock,
         } => {
             let slot = pick(name);
-            let policy = heyl_domain::SessionPolicy {
-                timeout_minutes: match timeout.as_deref() {
-                    Some(value) => session::parse_timeout(value)?,
-                    None if strict => heyl_domain::MIN_TIMEOUT_MINUTES,
-                    None => heyl_domain::DEFAULT_TIMEOUT_MINUTES,
-                },
-                strict,
-                auto_extend,
-            };
+            let policy = session::policy_from_flags(timeout.as_deref(), strict, auto_extend)?;
             // The pairing URL reaches the caller from inside `create`,
             // before it blocks on a person: a wrapper driving documents can
             // draw its own code or open the link while the swipe is pending.

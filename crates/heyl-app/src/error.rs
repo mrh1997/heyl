@@ -63,6 +63,33 @@ pub enum AppError {
         slot: String,
     },
 
+    /// A slot this computer has no credentials for: it was never paired here,
+    /// or was removed.
+    #[error(
+        "no session {slot:?} on this computer: pair it with `heyl session create {slot}`, or pass --auto-pair to `get`/`run`"
+    )]
+    NoSuchSession {
+        /// The slot in question.
+        slot: String,
+    },
+
+    /// `--auto-pair` asked, and the person said no.
+    #[error("session {slot:?} was not paired: declined")]
+    PairingDeclined {
+        /// The slot in question.
+        slot: String,
+    },
+
+    /// `--auto-pair` had nobody to ask: no window could open and there is no
+    /// terminal. Pairing is never done without a yes.
+    #[error(
+        "session {slot:?} was not paired: no window or terminal to ask in. Pair it with `heyl session create {slot}`"
+    )]
+    PairingUnconfirmed {
+        /// The slot in question.
+        slot: String,
+    },
+
     /// A slot's stored values are not what they should be.
     #[error("session slot {slot:?} is unusable: {what}")]
     MalformedSlot {
@@ -282,9 +309,12 @@ impl AppError {
             // rather than guessing (decision 16).
             // Cancelling the approval window is declining the approval
             // yourself: the same "not unlocked" a caller already handles.
-            Self::UnlockRequired | Self::NotRegistered { .. } | Self::Cancelled => {
-                ExitCode::UnlockRequired
-            }
+            // Declining an `--auto-pair` is the same refusal, one step earlier.
+            Self::UnlockRequired
+            | Self::NotRegistered { .. }
+            | Self::Cancelled
+            | Self::PairingDeclined { .. }
+            | Self::PairingUnconfirmed { .. } => ExitCode::UnlockRequired,
             // A rejected token is the one case that is *not* "locked": the
             // session is gone, and swiping again will not bring it back.
             Self::SessionGone | Self::Api(_) => ExitCode::Backend,
@@ -297,6 +327,7 @@ impl AppError {
             | Self::NoSuchLogin
             | Self::NoSuchField
             | Self::NoProjectSecrets
+            | Self::NoSuchSession { .. }
             | Self::Port(heyl_ports::PortError::NotFound { .. }) => ExitCode::NotFound,
 
             // The caller asked to make something that is already there. The

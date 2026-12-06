@@ -2,7 +2,7 @@
   "meta": {
     "code": "1111-2222-3333-4444-5555-6666",
     "first_draw": "ERERERERERERERERERERERERERERERERERERERERERE=",
-    "note": "Hand-written: the refusals that never reach the backend, and their exit codes. `calls: []` is the assertion that matters as much as the code - a failure for some other reason (no META vault, a rejected token) could not happen without traffic, so zero calls narrows exit 2 to the local refusal the argv asks for. Which AppError variant each path produces is a unit test in heyl-app, where it is exact and costs nothing. The last two steps are arity guards for `session set`, whose optional-slot-before-required-key shape panicked in every debug build until a recording caught it."
+    "note": "Hand-written: the refusals that never reach the backend, and their exit codes. `calls: []` is the assertion that matters as much as the code - a failure for some other reason (no META vault, a rejected token) could not happen without traffic, so zero calls narrows exit 2 to the local refusal the argv asks for. Which AppError variant each path produces is a unit test in heyl-app, where it is exact and costs nothing. The last two steps are arity guards for `session set`, whose optional-slot-before-required-key shape panicked in every debug build until a recording caught it. The `--auto-pair` steps run with no window (the harness binds none) and stdin piped, so nobody can be asked: heyl must refuse with exit 4 before any traffic, rather than pair silently."
   },
   "steps": [
     {
@@ -62,6 +62,69 @@
         "on"
       ],
       "note": "two positionals: the slot is the selected one",
+      "exit": 2,
+      "calls": [],
+      "stdout": []
+    },
+    {
+      "argv": [
+        "--session",
+        "nope",
+        "get",
+        "-l",
+        "x"
+      ],
+      "note": "a missing session without --auto-pair: named in the error, nothing asked",
+      "exit": 2,
+      "calls": [],
+      "stdout": []
+    },
+    {
+      "argv": [
+        "--session",
+        "nope",
+        "get",
+        "-l",
+        "x",
+        "--auto-pair"
+      ],
+      "note": "--auto-pair with no window and no terminal to ask in: refused, never paired silently",
+      "exit": 4,
+      "calls": [],
+      "stdout": []
+    },
+    {
+      "argv": [
+        "run",
+        "--project",
+        "github.com/me/app",
+        "--strict",
+        "--timeout",
+        "5m",
+        "--",
+        "echo",
+        "ran"
+      ],
+      "env": {
+        "HEYL_SESSION": "nope",
+        "HEYL_AUTO_PAIR": "1"
+      },
+      "note": "the same through the environment, with the new session's presets: still refused, and the command never runs",
+      "exit": 4,
+      "calls": [],
+      "stdout": []
+    },
+    {
+      "argv": [
+        "--session",
+        "nope",
+        "get",
+        "-l",
+        "x",
+        "--timeout",
+        "5m"
+      ],
+      "note": "--timeout without --auto-pair is not a per-run timeout: the command line is refused",
       "exit": 2,
       "calls": [],
       "stdout": []

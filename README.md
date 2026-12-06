@@ -213,6 +213,18 @@ Then set `HEYL_SESSION` in the environment the agent runs in. For Claude Code, t
 From now on, whenever the agent uses heyl, your phone and a window on your screen say that *Claude
 Code* requests passwords. You keep working in your own session, with your own settings.
 
+Instead of creating the session in advance, you can let the agent's first use create it, on each
+computer the agent runs on:
+
+```json
+{ "env": { "HEYL_SESSION": "claude-code", "HEYL_AUTO_PAIR": "1", "HEYL_STRICT": "1" } }
+```
+
+When the session does not exist yet, heyl asks you in a window whether to pair it, then shows the
+QR code; the scan pairs and unlocks it, and the agent's command goes on. With `HEYL_STRICT` it is
+created as a strict session. **Only say yes if you know what is asking:** see
+[9.3](#93-what-heyl-does-not-protect-against).
+
 - **Tell the agent to use `heyl run`, not `heyl get`.** What `get` prints ends up in the
   conversation, and so with the model's provider. With `run`, the value goes straight to the
   command — as long as the command does not print it.
@@ -248,6 +260,13 @@ opposite policies at once. Select one with `--session <name>` or `HEYL_SESSION`.
 
 Without a name, commands act on the selected session. You can also remove a session as a device in
 the heylogin app, for example when the computer is lost.
+
+`get` and `run` on a session that does not exist on this computer fail with exit code 2. With
+`--auto-pair` (or `HEYL_AUTO_PAIR=1`) they offer to pair it instead. heyl asks first, with a
+warning, in a window or the terminal. On a yes it shows the QR code, and the scan both pairs and
+unlocks the session, so the command continues. With nobody to ask (no window, no terminal) it
+refuses with exit code 4. `--timeout` and `--strict` set the new session's settings, as they do
+for `session create`. `--timeout` is only accepted together with `--auto-pair`.
 
 ### 6.3 Settings
 
@@ -320,7 +339,7 @@ Errors are always plain text on stderr, so rely on the exit code.
 | 0 | Success |
 | 1 | General failure |
 | 2 | Not found: no such session, vault, login, field or setting. Also: the command line could not be understood |
-| 4 | Not approved: still locked when `--wait` ran out, or cancelled |
+| 4 | Not approved: still locked when `--wait` ran out, or cancelled. Also: `--auto-pair` was declined, or there was nobody to ask |
 | 5 | heylogin or the network reported an error |
 | 6 | A session of that name already exists |
 | 7 | A value is not acceptable |
@@ -334,6 +353,8 @@ Once `run` has started your command, that command's own exit code is passed on.
 |---|---|---|
 | `HEYL_SESSION` | `--session` | Which session to use |
 | `HEYL_STRICT` | `--strict` | `get` and `run`: lock again afterwards, for this command only |
+| `HEYL_AUTO_PAIR` | `--auto-pair` | `get` and `run`: offer to pair a session that does not exist yet |
+| `HEYL_TIMEOUT` | `--timeout` | `get` and `run` with `--auto-pair`: the new session's timeout |
 | `HEYL_UI` | `--ui` | `window` or `terminal` |
 | `HEYL_UI_CMD` | `--ui-cmd` | Your own approval notification |
 | `HEYL_UI_SHELL` | `--ui-shell` | The shell that runs it |
@@ -373,6 +394,11 @@ because there is no such login, it stays unlocked until its timeout.
   whatever an unlocked one can reach; they may also read your keychain. Sessions and approvals keep
   *well-behaved* programs in check and make their requests visible. They do not contain hostile
   ones.
+- **Pairing requests you did not expect.** With `--auto-pair`, any program that can run heyl can
+  ask you to pair a new session, and a session you pair and approve can read your passwords. The
+  question names the session and the command that asked. Say yes only if you started it yourself,
+  and the session is one you meant to have and has never been paired on this computer before.
+  If in doubt, cancel and run `heyl session create` yourself.
 - **A program that keeps the key.** While a session is unlocked, hostile software could extract the
   secret key and use it indefinitely. Locking or removing the session does not undo that; it takes
   renewing the keys of your heylogin account.

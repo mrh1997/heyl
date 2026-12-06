@@ -20,12 +20,19 @@
 //!
 //! The built-in window additionally prints `shown` once it is on screen, so a
 //! pairing knows whether the terminal has to draw the code as well.
+//!
+//! A **question** (`confirm`) is the built-in window only, never a `--ui-cmd`:
+//! it gets `HEYL_UI_NAME` (shown on its own line, in bold) and `HEYL_UI_DETAIL`
+//! after the message, and `HEYL_UI_ACCEPT` as the label of its yes button; it
+//! prints `accept` or
+//! `cancel`, and exits. heyl does not let a program it did not write answer a
+//! question it asks the person.
 
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use heyl_ports::{ApprovalOutcome, ApprovalPrompt, ApprovalRequest, ApprovalUi};
+use heyl_ports::{ApprovalOutcome, ApprovalPrompt, ApprovalRequest, ApprovalUi, Question};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::watch;
@@ -195,6 +202,57 @@ impl ApprovalUi for ProcessApprovalUi {
         }
         Box::new(prompt)
     }
+
+    async fn confirm(&self, question: Question<'_>) -> Option<bool> {
+        if !self.config.window {
+            return None;
+        }
+        let mut command = built_in("confirm")?;
+        command
+            .env("HEYL_UI_SESSION", question.session)
+            .env("HEYL_UI_HEADING", question.heading)
+            .env("HEYL_UI_MESSAGE", question.message)
+            .env("HEYL_UI_NAME", question.name)
+            .env("HEYL_UI_DETAIL", question.detail)
+            .env("HEYL_UI_ACCEPT", question.accept);
+        ask(&mut command).await
+    }
+}
+
+/// Run a question's window to its answer.
+///
+/// stdin stays open while it waits — its end would close the window — and is
+/// closed once the answer is in. A window that exits without answering after it
+/// was on screen was closed some other way, which is a no; one that never
+/// came up is `None`, so the caller asks elsewhere.
+async fn ask(command: &mut Command) -> Option<bool> {
+    isolate(command);
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .kill_on_drop(true);
+    let mut child = command.spawn().ok()?;
+    let stdin = child.stdin.take();
+    let mut lines = BufReader::new(child.stdout.take()?).lines();
+
+    let mut shown = false;
+    let answer = loop {
+        match lines.next_line().await {
+            Ok(Some(line)) => match line.trim() {
+                "shown" => shown = true,
+                "accept" => break Some(true),
+                "cancel" => break Some(false),
+                _ => {}
+            },
+            _ => break shown.then_some(false),
+        }
+    };
+    drop(stdin);
+    if tokio::time::timeout(GRACE, child.wait()).await.is_err() {
+        kill_tree(&mut child).await;
+    }
+    answer
 }
 
 /// Shows nothing: `--ui terminal`, the scenario suite, and the fallback.

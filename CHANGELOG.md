@@ -1,5 +1,11 @@
 # Changelog
 
+- `heyl get --auto-pair` and `heyl run --auto-pair` (or `HEYL_AUTO_PAIR=1`) offer to pair a
+  session that does not exist on this computer yet. heyl asks first, with a warning, and then
+  continues the command. `--strict` and `--timeout` set the new session's settings.
+- A session that does not exist on this computer is now reported by name, with how to pair it,
+  instead of as "access_token not found".
+
 - The session you get without `--session` is now called `heyl` instead of `default`. An existing
   default session still works, but `heyl session list` shows it wrongly; to fix that, run
   `heyl session remove`, `heyl session remove default --force` and `heyl session create`.

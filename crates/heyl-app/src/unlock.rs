@@ -73,8 +73,12 @@ pub async fn ensure(
 /// The same, for a named session slot.
 ///
 /// # Errors
-/// As [`run`]; additionally [`AppError::Port`] if the slot has no credentials.
+/// As [`run`]; additionally [`AppError::NoSuchSession`] if the slot has no
+/// credentials.
 pub async fn run_for(ports: &Ports<'_>, slot: &crate::session::Slot) -> Result<Unlocked, AppError> {
+    if let Err(e) = ports.store.get(&slot.key(StoredSecret::AccessToken)).await {
+        return Err(crate::session::missing_as_no_session(e, slot));
+    }
     let token_key = slot.key(StoredSecret::AccessToken);
     let session_key = slot.key(StoredSecret::SessionPrivateKey);
     run_in(ports, &move |_| token_key.clone(), &move |_| {

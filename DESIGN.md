@@ -793,9 +793,32 @@ exits, so the next access asks again.
 
 A new session's `display-name` defaults to `<slot> @ <machine>` (`heyl @ laptop`): the slot name
 alone would read the same for every computer on the account, and the phone is where they must be
-told apart. The machine name is read without `unsafe` — `COMPUTERNAME` on Windows,
-`/proc/sys/kernel/hostname` or `uname -n` elsewhere — and cut at the first dot. Scenarios run as
-`fixture`, so what a recording publishes does not depend on whose computer made it.
+told apart. The machine name is read without `unsafe`: `hostname` on Windows (not `COMPUTERNAME`,
+which is cut at 15 characters), `/proc/sys/kernel/hostname` or `uname -n` elsewhere, and cut at the
+first dot. Scenarios run as `fixture`, so what a recording publishes does not depend on whose
+computer made it.
+
+**`--auto-pair`.** `get` and `run` on a slot this computer has no credentials for fail with
+`NoSuchSession` (exit 2), and the message names the slot and how to pair it. With `--auto-pair`
+(`HEYL_AUTO_PAIR`) they offer to pair it instead, so an agent's environment can name a session
+that does not exist yet on a new machine. Because any program that can run heyl gets the same
+convenience, three rules apply:
+
+- **heyl asks before it shows a code.** The question is a separate step with a warning, and
+  pairing only starts on a yes. It names the slot, the display name the phone would show, and the
+  command line that asked. Secrets are never on argv, so showing the command line is safe.
+- **Yes takes a click.** The window has no key that accepts; Escape, closing it and Cancel all mean
+  no. A reflexive Enter must not pair a device. On Linux, zenity is told to make Cancel the default.
+  kdialog has no such option, so there Enter may still mean yes.
+- **Never delegated.** The question goes to the built-in window, or to an interactive terminal, but
+  never to a `--ui-cmd`. With neither it is refused (`PairingUnconfirmed`, exit 4), and nothing is
+  paired silently.
+
+On a yes, the pairing is `session create --unlock` with no display override: the scan also
+unlocks, so the command goes on without a second approval. `--strict` and `--timeout`
+(`HEYL_TIMEOUT`) are the new session's stored policy, using the same defaults as `create`
+(`strict` without a timeout is one minute). `--timeout` requires `--auto-pair`, so it cannot be
+read as the per-run timeout heyl deliberately does not have.
 
 **Per-run strict.** `get` and `run` take `--strict` / `HEYL_STRICT`, which re-locks as that one
 command finishes without touching the stored setting. Only `strict` has a per-run form, because it
@@ -1124,10 +1147,16 @@ default command:
   it exits, so a command cleaning up is not cut short.
 - The built-in window also prints `shown` once it is on screen; a pairing waits up to 3 s for it
   to decide whether the terminal must draw the code too.
+- A **question** (`--auto-pair`'s) is a third kind, `confirm`. It is built-in only, never a
+  `--ui-cmd`. It gets `HEYL_UI_HEADING`, `HEYL_UI_MESSAGE`, `HEYL_UI_NAME`, `HEYL_UI_DETAIL` and
+  `HEYL_UI_ACCEPT` (the yes button's label). The name the session would be registered under is
+  drawn on a line of its own, in bold, and is never word-wrapped, so it reads as one thing. It
+  prints `accept` or `cancel`, and exits. A window that was shown and exits without
+  answering counts as no. One that never came up means the question is asked in the terminal.
 
 **Why a separate process.** macOS wants a UI on the main thread, which heyl's runtime occupies;
 and a GUI stack loads input methods and accessibility hooks that have no business in the process
-holding the seed. On Windows and macOS the window is `heyl __approval-window <unlock|pair>` — the
+holding the seed. On Windows and macOS the window is `heyl __approval-window <unlock|pair|confirm>` — the
 same binary, recognised before argument parsing, before hardening and before the runtime starts.
 
 **Why Linux is a shell script.** Every Rust Wayland stack forces the system `libwayland` (winit

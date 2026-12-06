@@ -28,7 +28,7 @@ pub mod secret_store;
 pub mod terminal;
 
 pub use api::{HeylApi, LongPollChallenge, SessionUnlockGrant, SessionUpdate};
-pub use approval::{ApprovalOutcome, ApprovalPrompt, ApprovalRequest, ApprovalUi};
+pub use approval::{ApprovalOutcome, ApprovalPrompt, ApprovalRequest, ApprovalUi, Question};
 pub use clock::Clock;
 pub use error::{ApiError, PortError};
 pub use random::RandomSource;

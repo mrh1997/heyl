@@ -33,14 +33,40 @@ use heyl_ports::{QrStyle, SecretKey, SessionUnlockGrant, SessionUpdate, StoredSe
 
 use crate::{AppError, Ports, unlock::Unlocked};
 
+mod auto_pair;
 mod lifecycle;
 mod settings;
 
+pub use auto_pair::{AutoPair, ensure_paired};
 pub use lifecycle::{Created, Removed, create, finish, lock, remove, unlock_and_wait};
 pub use settings::{Setting, SettingValue, SlotStatus, get, list, parse_timeout, set};
 
 /// The default slot's name, when the user names none.
 pub const DEFAULT_SLOT: &str = "heyl";
+
+/// A new session's policy from the flags that set it, wherever they appear
+/// (`session create`, or `get`/`run` with `--auto-pair`).
+///
+/// `strict` without a timeout gets the shortest one: a session that re-asks
+/// on every command has no use for a long window between them.
+///
+/// # Errors
+/// As [`parse_timeout`].
+pub fn policy_from_flags(
+    timeout: Option<&str>,
+    strict: bool,
+    auto_extend: bool,
+) -> Result<SessionPolicy, AppError> {
+    Ok(SessionPolicy {
+        timeout_minutes: match timeout {
+            Some(value) => parse_timeout(value)?,
+            None if strict => heyl_domain::MIN_TIMEOUT_MINUTES,
+            None => heyl_domain::DEFAULT_TIMEOUT_MINUTES,
+        },
+        strict,
+        auto_extend,
+    })
+}
 
 /// One local session identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,13 +170,14 @@ pub struct Adopted {
 /// Load a slot's credentials and point the API at them.
 ///
 /// # Errors
-/// [`AppError::Port`] if the slot has no keychain entries — which is what
-/// "this slot does not exist" looks like from here.
+/// [`AppError::NoSuchSession`] if the slot has no token, [`AppError::Port`]
+/// for any other keychain failure.
 pub async fn adopt(ports: &Ports<'_>, slot: &Slot) -> Result<Adopted, AppError> {
     let token = ports
         .store
         .get(&slot.key(StoredSecret::AccessToken))
-        .await?;
+        .await
+        .map_err(|e| missing_as_no_session(e, slot))?;
     let session_id = ports.store.get(&slot.key(StoredSecret::SessionId)).await?;
     let session_key = crate::recovery::decode_key(
         &ports
@@ -168,6 +195,17 @@ pub async fn adopt(ports: &Ports<'_>, slot: &Slot) -> Result<Adopted, AppError> 
         })?,
         session_key,
     })
+}
+
+/// A missing token is a missing session; anything else the keychain says is
+/// reported as itself.
+pub(crate) fn missing_as_no_session(error: heyl_ports::PortError, slot: &Slot) -> AppError {
+    match error {
+        heyl_ports::PortError::NotFound { .. } => AppError::NoSuchSession {
+            slot: slot.name().to_owned(),
+        },
+        other => AppError::Port(other),
+    }
 }
 
 /// Whether a slot has credentials at all.
@@ -534,14 +572,108 @@ mod tests {
     }
 
     fn ports(store: &MemoryStore) -> Ports<'_> {
+        ports_with(store, &NoUi)
+    }
+
+    fn ports_with<'a>(store: &'a MemoryStore, ui: &'a dyn heyl_ports::ApprovalUi) -> Ports<'a> {
         Ports {
             api: &NoApi,
             store,
             terminal: &NoTerminal,
             clock: &NoClock,
             random: &NoRandom,
-            ui: &NoUi,
+            ui,
             machine: "laptop",
+        }
+    }
+
+    fn auto() -> AutoPair<'static> {
+        AutoPair {
+            policy: policy_from_flags(None, false, false).expect("valid"),
+            style: QrStyle::Utf8,
+            requested_by: "heyl get -l x --auto-pair",
+        }
+    }
+
+    /// A slot that is there is used as it is: nobody is asked anything, and
+    /// `--auto-pair` changes nothing.
+    #[tokio::test]
+    async fn an_existing_session_is_not_paired_again() {
+        let store = MemoryStore::default();
+        let slot = Slot::new(Some("ci"));
+        store
+            .set(&slot.key(StoredSecret::AccessToken), "token")
+            .await
+            .expect("stores");
+        let created = ensure_paired(&ports(&store), &slot, Some(auto()))
+            .await
+            .expect("exists");
+        assert!(created.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_missing_session_without_auto_pair_is_named_in_the_error() {
+        let store = MemoryStore::default();
+        let err = ensure_paired(&ports(&store), &Slot::new(Some("ci")), None)
+            .await
+            .err()
+            .expect("refused");
+        assert!(matches!(err, AppError::NoSuchSession { ref slot } if slot == "ci"));
+        assert!(err.to_string().contains("--auto-pair"));
+    }
+
+    /// No window and no terminal: nobody can say yes, so nothing is paired.
+    /// `NoApi` would panic at the first backend call.
+    #[tokio::test]
+    async fn auto_pair_with_nobody_to_ask_refuses() {
+        let store = MemoryStore::default();
+        let err = ensure_paired(&ports(&store), &Slot::new(Some("ci")), Some(auto()))
+            .await
+            .err()
+            .expect("refused");
+        assert!(matches!(err, AppError::PairingUnconfirmed { .. }));
+    }
+
+    /// A no in the window stops before any pairing starts.
+    #[tokio::test]
+    async fn auto_pair_declined_in_the_window_refuses() {
+        let store = MemoryStore::default();
+        let err = ensure_paired(
+            &ports_with(&store, &Answers(false)),
+            &Slot::new(Some("ci")),
+            Some(auto()),
+        )
+        .await
+        .err()
+        .expect("refused");
+        assert!(matches!(err, AppError::PairingDeclined { .. }));
+    }
+
+    #[test]
+    fn strict_without_a_timeout_gets_the_shortest_one() {
+        let strict = policy_from_flags(None, true, false).expect("valid");
+        assert_eq!(strict.timeout_minutes, heyl_domain::MIN_TIMEOUT_MINUTES);
+        assert!(strict.strict);
+        let given = policy_from_flags(Some("5m"), true, false).expect("valid");
+        assert_eq!(given.timeout_minutes, 5);
+        let plain = policy_from_flags(None, false, false).expect("valid");
+        assert_eq!(plain.timeout_minutes, heyl_domain::DEFAULT_TIMEOUT_MINUTES);
+    }
+
+    /// A window that answers every question the same way.
+    struct Answers(bool);
+
+    #[async_trait::async_trait]
+    impl heyl_ports::ApprovalUi for Answers {
+        async fn show(
+            &self,
+            _request: heyl_ports::ApprovalRequest<'_>,
+        ) -> Box<dyn heyl_ports::ApprovalPrompt> {
+            unreachable!("a declined pairing shows no code")
+        }
+
+        async fn confirm(&self, _question: heyl_ports::Question<'_>) -> Option<bool> {
+            Some(self.0)
         }
     }
 

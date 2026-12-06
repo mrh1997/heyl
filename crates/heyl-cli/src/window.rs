@@ -3,12 +3,14 @@
 //! `heyl` runs this in a **second process** of itself — `heyl
 //! __approval-window <unlock|pair>` — and talks to it over the protocol in
 //! `heyl_platform::approval_ui`: the request arrives in the environment, the
-//! end of stdin closes the window, and `cancel` on stdout aborts the wait.
+//! end of stdin closes the window, and `cancel` on stdout aborts the wait. A
+//! `confirm` window asks a question instead: it prints `accept` or `cancel`
+//! and exits.
 //! Keeping it out of the main process keeps the GUI stack away from the seed,
 //! and gives the window the main thread macOS insists on.
 //!
 //! No widget toolkit: winit opens the window, softbuffer takes pixels, and the
-//! text, the code and the one button are drawn by hand. The font is Noto Sans
+//! text, the code and the buttons are drawn by hand. The font is Noto Sans
 //! Mono, pre-rasterised — monospace makes wrapping a division.
 //!
 //! Linux has no Rust window at all: see `heyl_platform::approval_ui::LINUX_SCRIPT`.
@@ -57,9 +59,27 @@ enum Content {
         url: String,
         code: qrcode::QrCode,
     },
+    /// A yes/no question. Yes takes a click on its button: no key accepts,
+    /// because this is asked exactly when something may be acting without the
+    /// person, and a reflexive Enter must not be a yes.
+    Confirm {
+        heading: String,
+        message: String,
+        /// On a line of its own, in bold: what the question is about.
+        name: String,
+        detail: String,
+        accept: String,
+    },
 }
 
-/// Run the window. `kind` is `unlock` or `pair`.
+/// What a button does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Action {
+    Cancel,
+    Accept,
+}
+
+/// Run the window. `kind` is `unlock`, `pair` or `confirm`.
 pub fn run(kind: &str) -> ExitCode {
     let message = std::env::var("HEYL_UI_MESSAGE").unwrap_or_default();
     let content = match kind {
@@ -70,6 +90,16 @@ pub fn run(kind: &str) -> ExitCode {
             };
             Content::Pair { message, url, code }
         }
+        "confirm" => Content::Confirm {
+            heading: std::env::var("HEYL_UI_HEADING").unwrap_or_default(),
+            message,
+            name: std::env::var("HEYL_UI_NAME").unwrap_or_default(),
+            detail: std::env::var("HEYL_UI_DETAIL").unwrap_or_default(),
+            accept: std::env::var("HEYL_UI_ACCEPT")
+                .ok()
+                .filter(|label| !label.trim().is_empty())
+                .unwrap_or_else(|| "OK".to_owned()),
+        },
         _ => Content::Unlock {
             heading: std::env::var("HEYL_UI_HEADING")
                 .unwrap_or_else(|_| "Approve on your phone".to_owned()),
@@ -87,8 +117,8 @@ pub fn run(kind: &str) -> ExitCode {
         window: None,
         surface: None,
         cursor: PhysicalPosition::new(-1.0, -1.0),
-        button: Rect::default(),
-        hover: false,
+        buttons: Vec::new(),
+        hover: None,
         status: None,
     };
     if event_loop.run_app(&mut app).is_err() && app.status.is_none() {
@@ -142,8 +172,8 @@ struct App {
     window: Option<Arc<Window>>,
     surface: Option<Surface>,
     cursor: PhysicalPosition<f64>,
-    button: Rect,
-    hover: bool,
+    buttons: Vec<(Rect, Action)>,
+    hover: Option<Action>,
     /// Set when the window is done; the process exits with it.
     status: Option<u8>,
 }
@@ -159,6 +189,19 @@ impl App {
         self.finish(event_loop, 0);
     }
 
+    fn accept(&mut self, event_loop: &ActiveEventLoop) {
+        say("accept");
+        self.finish(event_loop, 0);
+    }
+
+    /// The button under `point`, if any.
+    fn button_at(&self, point: PhysicalPosition<f64>) -> Option<Action> {
+        self.buttons
+            .iter()
+            .find(|(rect, _)| rect.contains(point))
+            .map(|(_, action)| *action)
+    }
+
     fn open(&mut self, event_loop: &ActiveEventLoop) -> Option<()> {
         let monitor = event_loop
             .primary_monitor()
@@ -172,6 +215,7 @@ impl App {
         let title = match self.content {
             Content::Unlock { .. } => "heyl: approve on your phone",
             Content::Pair { .. } => "heyl: pair with your phone",
+            Content::Confirm { .. } => "heyl: confirm",
         };
         let attributes = Window::default_attributes()
             .with_title(title)
@@ -219,7 +263,7 @@ impl App {
             height: size.height as usize,
         };
         let placed = layout(&self.content, &style, Some((&mut canvas, self.hover)));
-        self.button = placed.button;
+        self.buttons = placed.buttons;
         buffer.present().ok()
     }
 }
@@ -249,7 +293,7 @@ impl ApplicationHandler<Done> for App {
             } => self.cancel(event_loop),
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor = position;
-                let hover = self.button.contains(position);
+                let hover = self.button_at(position);
                 if hover != self.hover {
                     self.hover = hover;
                     if let Some(window) = &self.window {
@@ -259,8 +303,8 @@ impl ApplicationHandler<Done> for App {
             }
             WindowEvent::CursorLeft { .. } => {
                 self.cursor = PhysicalPosition::new(-1.0, -1.0);
-                if self.hover {
-                    self.hover = false;
+                if self.hover.is_some() {
+                    self.hover = None;
                     if let Some(window) = &self.window {
                         window.request_redraw();
                     }
@@ -270,14 +314,18 @@ impl ApplicationHandler<Done> for App {
                 state: ElementState::Released,
                 button: MouseButton::Left,
                 ..
-            } if self.button.contains(self.cursor) => self.cancel(event_loop),
+            } => match self.button_at(self.cursor) {
+                Some(Action::Cancel) => self.cancel(event_loop),
+                Some(Action::Accept) => self.accept(event_loop),
+                None => {}
+            },
             WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Resized(_) => {
                 if let Some(window) = &self.window {
                     window.request_redraw();
                 }
             }
             WindowEvent::RedrawRequested => {
-                let first = self.button == Rect::default();
+                let first = self.buttons.is_empty();
                 if self.redraw().is_none() {
                     self.finish(event_loop, NO_WINDOW);
                 } else if first {
@@ -349,14 +397,18 @@ impl Rect {
 /// Where everything went.
 struct Placed {
     size: (u32, u32),
-    button: Rect,
+    buttons: Vec<(Rect, Action)>,
 }
 
 /// Lay the content out, and draw it when given a canvas.
 ///
 /// One function for both, so the window is sized by exactly the code that
 /// fills it.
-fn layout(content: &Content, style: &Style, mut draw: Option<(&mut Canvas<'_>, bool)>) -> Placed {
+fn layout(
+    content: &Content,
+    style: &Style,
+    mut draw: Option<(&mut Canvas<'_>, Option<Action>)>,
+) -> Placed {
     let pad = style.px(PADDING);
     let gap = style.px(GAP);
     let body_w = get_raster_width(FontWeight::Regular, style.body);
@@ -377,24 +429,55 @@ fn layout(content: &Content, style: &Style, mut draw: Option<(&mut Canvas<'_>, b
 
     let mut y = pad;
     let (heading, message) = match content {
-        Content::Unlock { heading, message } => (heading.as_str(), message),
+        Content::Unlock { heading, message }
+        | Content::Confirm {
+            heading, message, ..
+        } => (heading.as_str(), message),
         Content::Pair { message, .. } => ("Pair with your phone", message),
     };
     // The heading carries a user-chosen name, so it wraps like the body does.
     let heading_columns = (inner_w / get_raster_width(FontWeight::Bold, style.heading)).max(1);
-    for line in wrap(heading, heading_columns) {
-        if let Some((canvas, _)) = draw.as_mut() {
-            canvas.text(pad, y, &line, FontWeight::Bold, style.heading, TEXT);
-        }
-        y += style.heading.val() + style.px(4.0);
-    }
+    let heading_font = (FontWeight::Bold, style.heading, TEXT);
+    let heading_h = style.heading.val() + style.px(4.0);
+    print(
+        &mut draw,
+        (pad, &mut y),
+        &wrap(heading, heading_columns),
+        heading_font,
+        heading_h,
+    );
     y += gap - style.px(4.0).min(gap);
 
-    for line in wrap(message, COLUMNS) {
-        if let Some((canvas, _)) = draw.as_mut() {
-            canvas.text(pad, y, &line, FontWeight::Regular, style.body, TEXT);
-        }
-        y += line_h;
+    let body = (FontWeight::Regular, style.body, TEXT);
+    print(
+        &mut draw,
+        (pad, &mut y),
+        &wrap(message, COLUMNS),
+        body,
+        line_h,
+    );
+
+    if let Content::Confirm { name, detail, .. } = content {
+        // Never word-wrapped: a name split at its spaces reads as two things.
+        // Only one wider than the whole window is broken, and then mid-word.
+        y += gap;
+        let columns = (inner_w / get_raster_width(FontWeight::Bold, style.body)).max(1);
+        let bold = (FontWeight::Bold, style.body, TEXT);
+        print(
+            &mut draw,
+            (pad, &mut y),
+            &wrap_hard(name.trim(), columns),
+            bold,
+            line_h,
+        );
+        y += gap;
+        print(
+            &mut draw,
+            (pad, &mut y),
+            &wrap(detail, COLUMNS),
+            body,
+            line_h,
+        );
     }
 
     if let Content::Pair { url, code, .. } = content {
@@ -407,34 +490,80 @@ fn layout(content: &Content, style: &Style, mut draw: Option<(&mut Canvas<'_>, b
             canvas.qr(code, x0, y, module);
         }
         y += side + gap;
-        for line in wrap_hard(url, COLUMNS) {
-            if let Some((canvas, _)) = draw.as_mut() {
-                canvas.text(pad, y, &line, FontWeight::Regular, style.body, MUTED);
-            }
-            y += line_h;
-        }
+        let muted = (FontWeight::Regular, style.body, MUTED);
+        print(
+            &mut draw,
+            (pad, &mut y),
+            &wrap_hard(url, COLUMNS),
+            muted,
+            line_h,
+        );
     }
 
     y += gap;
-    let label = "Cancel";
-    let bw = label.len() * body_w + style.px(40.0);
-    let bh = style.body.val() + style.px(16.0);
-    let button = Rect {
-        x: pad + inner_w - bw,
-        y,
-        w: bw,
-        h: bh,
-    };
-    if let Some((canvas, hover)) = draw.as_mut() {
-        canvas.button(button, label, style, *hover);
-    }
-    y += bh + pad;
+    let buttons = place_buttons(content, style, &mut draw, pad + inner_w, y);
+    y += buttons.first().map_or(0, |(rect, _)| rect.h) + pad;
 
     let width = u32::try_from(inner_w + 2 * pad).unwrap_or(u32::MAX);
     let height = u32::try_from(y).unwrap_or(u32::MAX);
     Placed {
         size: (width, height),
-        button,
+        buttons,
+    }
+}
+
+/// The button row at `y`, right-aligned to `right`, Cancel last: the corner
+/// a dismissing hand goes to.
+fn place_buttons(
+    content: &Content,
+    style: &Style,
+    draw: &mut Option<(&mut Canvas<'_>, Option<Action>)>,
+    mut right: usize,
+    y: usize,
+) -> Vec<(Rect, Action)> {
+    let labels: Vec<(&str, Action)> = match content {
+        Content::Confirm { accept, .. } => {
+            vec![
+                (accept.as_str(), Action::Accept),
+                ("Cancel", Action::Cancel),
+            ]
+        }
+        _ => vec![("Cancel", Action::Cancel)],
+    };
+    let body_w = get_raster_width(FontWeight::Regular, style.body);
+    let h = style.body.val() + style.px(16.0);
+    let mut buttons = Vec::new();
+    for (label, action) in labels.into_iter().rev() {
+        let w = label.chars().count() * body_w + style.px(40.0);
+        let rect = Rect {
+            x: right.saturating_sub(w),
+            y,
+            w,
+            h,
+        };
+        if let Some((canvas, hover)) = draw.as_mut() {
+            canvas.button(rect, label, style, *hover == Some(action));
+        }
+        right = rect.x.saturating_sub(style.px(GAP));
+        buttons.push((rect, action));
+    }
+    buttons
+}
+
+/// Lines of text, one under the other from `y`, which is left below them.
+/// Only measured when there is no canvas.
+fn print(
+    draw: &mut Option<(&mut Canvas<'_>, Option<Action>)>,
+    (x, y): (usize, &mut usize),
+    lines: &[String],
+    (weight, size, color): (FontWeight, RasterHeight, u32),
+    step: usize,
+) {
+    for line in lines {
+        if let Some((canvas, _)) = draw.as_mut() {
+            canvas.text(x, *y, line, weight, size, color);
+        }
+        *y += step;
     }
 }
 
@@ -607,6 +736,52 @@ mod tests {
         .size;
         assert_eq!(long.0, short.0, "same width");
         assert!(long.1 > short.1, "taller: {long:?} vs {short:?}");
+    }
+
+    fn question(name: &str) -> Content {
+        Content::Confirm {
+            heading: "Pair session \"ci\" on this computer?".to_owned(),
+            message: "Your phone would list it as:".to_owned(),
+            name: name.to_owned(),
+            detail: "Only pair if you started this yourself. ".repeat(6),
+            accept: "Pair".to_owned(),
+        }
+    }
+
+    /// The registered name takes exactly one line however many spaces it
+    /// has, as long as it fits the window's width at all.
+    #[test]
+    fn the_name_stays_on_one_line() {
+        let style = Style::for_scale(1.0);
+        let height = |name: &str| layout(&question(name), &style, None).size.1;
+        let short = height("ci @ laptop");
+        let spaced = height("my very long session name @ ROBERTS-FRAMEWORK");
+        assert_eq!(spaced, short, "word-wrapping it would add a line");
+        assert!(
+            height(&"x".repeat(COLUMNS + 1)) > short,
+            "only overflow breaks"
+        );
+    }
+
+    /// A question has its yes button left of Cancel, side by side, inside
+    /// the window.
+    #[test]
+    fn a_question_has_two_buttons_cancel_rightmost() {
+        let style = Style::for_scale(1.0);
+        let content = question("ci @ laptop");
+        let placed = layout(&content, &style, None);
+        let mut buttons = placed.buttons.clone();
+        buttons.sort_by_key(|(rect, _)| rect.x);
+        let actions: Vec<Action> = buttons.iter().map(|(_, action)| *action).collect();
+        assert_eq!(
+            actions,
+            [Action::Accept, Action::Cancel],
+            "Pair left of Cancel"
+        );
+        let (pair, cancel) = (buttons[0].0, buttons[1].0);
+        assert!(pair.x + pair.w < cancel.x, "they do not overlap");
+        assert!(cancel.x + cancel.w <= placed.size.0 as usize);
+        assert!(cancel.y + cancel.h <= placed.size.1 as usize);
     }
 
     #[test]

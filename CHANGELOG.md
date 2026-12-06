@@ -1,5 +1,8 @@
 # Changelog
 
+- The README is rewritten: it runs heyl as `uvx heyl` throughout, starts with a quick start
+  that wraps a tool in `heyl run`, and has a full reference including every error message and
+  what to do about it.
 - `heyl get --auto-pair` and `heyl run --auto-pair` (or `HEYL_AUTO_PAIR=1`) offer to pair a
   session that does not exist on this computer yet. heyl asks first, with a warning, and then
   continues the command. `--strict` and `--timeout` set the new session's settings.

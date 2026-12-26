@@ -1,5 +1,7 @@
 # Changelog
 
+- Updated the encryption, JSON and networking libraries heyl is built on, picking up published
+  security fixes. This also unblocks the nightly releases, which had stopped since 6 December.
 - The README is rewritten: it runs heyl as `uvx heyl` throughout, starts with a quick start
   that wraps a tool in `heyl run`, and has a full reference including every error message and
   what to do about it.

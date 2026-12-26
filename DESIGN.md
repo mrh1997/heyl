@@ -469,7 +469,7 @@ mid-migration rather than dormant — `crypto_box` 0.10-pre already targets `cur
 and the new trait generation.
 
 Measured, 2026-09-09: the RustCrypto graph is 77 crates against `dryoc`'s 49, and carries two
-copies of `curve25519-dalek` (4.1.3 via `crypto_box`, 5.0.0 via `ed25519-dalek`) — bloat, not a
+copies of `curve25519-dalek` (4.1.4 via `crypto_box`, 5.1.1 via `ed25519-dalek`) — bloat, not a
 correctness problem, since no curve type ever crosses between NaCl box and Ed25519. It resolves
 when `crypto_box` 0.10 lands. Both graphs are free of `cc`, `cmake` and `*-sys`.
 

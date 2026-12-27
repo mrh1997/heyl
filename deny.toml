@@ -37,6 +37,11 @@ yanked = "deny"
 # or crypto_box 0.10 lands on curve 5 -- cargo-deny warns when it stops matching.
 ignore = [
     { id = "RUSTSEC-2026-0620", reason = "fixed in 4.1.4 via backport; the advisory only accepts >= 5.1.0" },
+    # Local denial of service: a peer on the session bus can cut heyl off from the
+    # Secret Service, so a keychain call fails; no secret is exposed. Fixed only in
+    # zbus 6.9, and keyring 4 (via zbus-secret-service-keyring-store 1.x) needs
+    # zbus 5. Remove with the move to a stable keyring that takes zbus 6.
+    { id = "RUSTSEC-2026-0724", reason = "local DoS only; fix needs zbus 6, which no stable keyring supports" },
 ]
 
 [licenses]

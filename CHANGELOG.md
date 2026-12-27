@@ -1,5 +1,8 @@
 # Changelog
 
+- Known issue on Linux: another program on the same computer can cut heyl off from the system
+  password store, so a command may fail (RUSTSEC-2026-0724). No secrets are exposed. The fix
+  follows once the library heyl uses for the password store supports it.
 - Updated the encryption, JSON and networking libraries heyl is built on, picking up published
   security fixes. This also unblocks the nightly releases, which had stopped since 6 December.
 - The README is rewritten: it runs heyl as `uvx heyl` throughout, starts with a quick start

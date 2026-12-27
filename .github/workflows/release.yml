@@ -120,7 +120,8 @@ jobs:
     name: wheel · ${{ matrix.target }}
     needs: [prepare, ci]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    # An hour for macOS, as in ci.yml.
+    timeout-minutes: ${{ matrix.target == 'aarch64-apple-darwin' && 60 || 20 }}
     strategy:
       fail-fast: true
       # The same five targets and runner pins as ci.yml, which carries the

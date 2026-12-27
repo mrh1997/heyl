@@ -55,7 +55,8 @@ jobs:
     # Healthy jobs finish in 2-4.5 minutes. This is not a performance budget but
     # a stall detector: the default is six hours, so one degraded runner could
     # block the branch for an afternoon.
-    timeout-minutes: 15
+    # macOS gets an hour, because GitHub is regularly short of arm64 Macs.
+    timeout-minutes: ${{ matrix.target == 'aarch64-apple-darwin' && 60 || 15 }}
     strategy:
       # One target failing must not cancel the others. Whether a break is
       # Windows-only or everywhere is the first thing worth knowing, and that

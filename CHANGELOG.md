@@ -1,5 +1,7 @@
 # Changelog
 
+## Release 2026.12.27
+
 - Known issue on Linux: another program on the same computer can cut heyl off from the system
   password store, so a command may fail (RUSTSEC-2026-0724). No secrets are exposed. The fix
   follows once the library heyl uses for the password store supports it.
